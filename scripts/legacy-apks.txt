@@ -1,3 +1,7 @@
 # 版本归档清单：tag|资产文件名|下载源|Release 说明
-# 由 .github/workflows/publish-apk.yml 读取并建 Release。一行一个版本。
-v1.0|万能Key-v1.0.apk|https://aka.doubaocdn.com/s/H0297hJyRI|首个可用版：通用 OpenAI 兼容客户端，填地址 + Key + 模型即可聊天；支持测试连接、拉取模型列表、流式输出、多配置、系统提示词。v1.1|万能Key-v1.1.apk|https://aka.doubaocdn.com/s/UuQOS6SqNp|每条回复显示 token（输入/输出/共）、对话累计 token，三处「查额度」入口。v1.2|万能Key-v1.2.apk|https://aka.doubaocdn.com/s/htNyJ3Ykpn|新增「Key 获取地址」，方便去原站点更新 Key 或加额度。v1.3|key快捷配置-v1.3.apk|https://aka.doubaocdn.com/s/fv0B8aZ0ZH|App 改名「key快捷配置」；新增本机累计 token（应对不开放额度接口的中转站）；「Key 获取地址」改为 App 内打开并自动填站点账号密码。v2.0|key快捷配置-v2.0.apk|https://aka.doubaocdn.com/s/EZ6vwMu7wB|首页标题改「欢迎使用」，新增用户中心与多账号体系；换机可用迁移码或 GitHub 私有 Gist 同步；旧版数据自动归入默认账号。
+# 由 .github/workflows/publish-apk.yml 读取并建 Release，一行一个版本。
+v1.0|万能Key-v1.0.apk|https://aka.doubaocdn.com/s/H0297hJyRI|首个可用版：通用 OpenAI 兼容客户端，填地址 + Key + 模型即可聊天；支持测试连接、拉取模型列表、流式输出、多配置、系统提示词。
+v1.1|万能Key-v1.1.apk|https://aka.doubaocdn.com/s/UuQOS6SqNp|每条回复显示 token（输入/输出/共）、对话累计 token，三处「查额度」入口。
+v1.2|万能Key-v1.2.apk|https://aka.doubaocdn.com/s/htNyJ3Ykpn|新增「Key 获取地址」，方便去原站点更新 Key 或加额度。
+v1.3|key快捷配置-v1.3.apk|https://aka.doubaocdn.com/s/fv0B8aZ0ZH|App 改名「key快捷配置」；新增本机累计 token（应对不开放额度接口的中转站）；「Key 获取地址」改为 App 内打开并自动填站点账号密码。
+v2.0|key快捷配置-v2.0.apk|https://aka.doubaocdn.com/s/EZ6vwMu7wB|首页标题改「欢迎使用」，新增用户中心与多账号体系；换机可用迁移码或 GitHub 私有 Gist 同步；旧版数据自动归入默认账号。
