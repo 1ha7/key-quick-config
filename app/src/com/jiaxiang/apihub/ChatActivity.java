@@ -1,19 +1,27 @@
 package com.jiaxiang.apihub;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -22,7 +30,14 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+
 public class ChatActivity extends Activity {
+
+    private static final int REQ_CAMERA = 0x501;
+    private static final int REQ_IMAGE = 0x502;
+    private static final int REQ_FILE = 0x503;
+    private static final int MAX_ATTACH = 5;
 
     private Store.Profile profile;
     private JSONArray history;
@@ -35,6 +50,13 @@ public class ChatActivity extends Activity {
     private TextView quotaLabel;
     private int tokensTotal = 0;
     private final Handler ui = new Handler(Looper.getMainLooper());
+
+    // 附件相关
+    private HorizontalScrollView chipHost;
+    private LinearLayout chipBox;
+    private final ArrayList<Attach> pending = new ArrayList<Attach>();
+    private Attach camTarget;
+    private boolean lastHadImage = false;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -89,9 +111,9 @@ public class ChatActivity extends Activity {
         clear.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
         clear.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                msgBox.removeAllViews();
                 history = new JSONArray();
                 Store.clearChat(ChatActivity.this, profile.id);
-                msgBox.removeAllViews();
                 hint("对话已清空，重新开始吧");
             }
         });
@@ -144,16 +166,41 @@ public class ChatActivity extends Activity {
         scroll.addView(msgBox, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // 待发附件区
+        chipHost = new HorizontalScrollView(this);
+        chipHost.setHorizontalScrollBarEnabled(false);
+        chipHost.setVisibility(View.GONE);
+        chipHost.setBackgroundColor(Ui.BG);
+        root.addView(chipHost, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        chipBox = new LinearLayout(this);
+        chipBox.setOrientation(LinearLayout.HORIZONTAL);
+        chipBox.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 4));
+        chipHost.addView(chipBox);
+
         // 输入区
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.HORIZONTAL);
-        bottom.setGravity(Gravity.BOTTOM);
-        bottom.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 14));
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        bottom.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 14));
         bottom.setBackgroundColor(0xFFFFFFFF);
         root.addView(bottom);
 
+        TextView plus = Ui.text(this, "＋", 22f, Ui.SUB, false);
+        plus.setGravity(Gravity.CENTER);
+        plus.setBackground(Ui.roundStroke(this, 0xFFF6F7FA, 16, Ui.BORDER));
+        plus.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), Ui.dp(this, 3));
+        plus.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                pickSource();
+            }
+        });
+        bottom.addView(plus, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 44)));
+
         input = new EditText(this);
-        input.setHint("说点什么…");
+        input.setHint("说点什么，点 ＋ 可拍照 / 图片 / 文件…");
         input.setTextSize(14.5f);
         input.setTextColor(Ui.TEXT);
         input.setHintTextColor(0xFFB6BFCB);
@@ -162,7 +209,10 @@ public class ChatActivity extends Activity {
         input.setMaxLines(4);
         input.setBackground(Ui.roundStroke(this, 0xFFF6F7FA, 16, Ui.BORDER));
         input.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
-        bottom.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        ilp.leftMargin = Ui.dp(this, 8);
+        bottom.addView(input, ilp);
 
         sendBtn = Ui.text(this, "发送", 14.5f, Color.WHITE, true);
         sendBtn.setGravity(Gravity.CENTER);
@@ -179,10 +229,167 @@ public class ChatActivity extends Activity {
         bottom.addView(sendBtn, slp);
     }
 
+    // ================= 附件：拍照 / 相册 / 文件 =================
+
+    private void pickSource() {
+        if (busy) {
+            Toast.makeText(this, "正在等回复，稍后再加", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (pending.size() >= MAX_ATTACH) {
+            Toast.makeText(this, "一条消息最多带 " + MAX_ATTACH + " 个附件", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] items = new String[]{"拍照", "从相册选图片", "选择文件（txt / md / json / csv / 代码等）"};
+        new AlertDialog.Builder(this)
+                .setTitle("添加内容")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        if (which == 0) {
+                            openCamera();
+                        } else if (which == 1) {
+                            openPicker("image/*", REQ_IMAGE);
+                        } else {
+                            openPicker("*/*", REQ_FILE);
+                        }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void openCamera() {
+        try {
+            camTarget = Attach.cameraTarget(this);
+            Intent it = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            it.putExtra(MediaStore.EXTRA_OUTPUT, Attach.uriOf(camTarget));
+            it.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(it, REQ_CAMERA);
+        } catch (ActivityNotFoundException e) {
+            camTarget = null;
+            Toast.makeText(this, "这台手机没有可用的相机 App", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            camTarget = null;
+            Toast.makeText(this, "打开相机失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openPicker(String type, int req) {
+        try {
+            Intent it = new Intent(Intent.ACTION_GET_CONTENT);
+            it.setType(type);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(Intent.createChooser(it, "选择内容"), req);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "这台手机没有可用的文件选择器", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+
+        if (req == REQ_CAMERA) {
+            if (result != RESULT_OK || camTarget == null) {
+                if (camTarget != null) {
+                    new java.io.File(camTarget.path).delete();
+                }
+                camTarget = null;
+                return;
+            }
+            final Attach a = camTarget;
+            camTarget = null;
+            java.io.File f = new java.io.File(a.path);
+            if (!f.exists() || f.length() == 0) {
+                Toast.makeText(this, "相机没有返回照片", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            a.size = f.length();
+            addPending(a);
+            return;
+        }
+
+        if (req == REQ_IMAGE || req == REQ_FILE) {
+            if (result != RESULT_OK || data == null || data.getData() == null) {
+                return;
+            }
+            final Uri uri = data.getData();
+            Toast.makeText(this, "正在读取…", Toast.LENGTH_SHORT).show();
+            new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        final Attach a = Attach.fromUri(ChatActivity.this, uri);
+                        ui.post(new Runnable() {
+                            public void run() {
+                                addPending(a);
+                            }
+                        });
+                    } catch (final Exception e) {
+                        ui.post(new Runnable() {
+                            public void run() {
+                                new AlertDialog.Builder(ChatActivity.this)
+                                        .setTitle("加不进来")
+                                        .setMessage(e.getMessage() == null ? "读取失败" : e.getMessage())
+                                        .setPositiveButton("知道了", null)
+                                        .show();
+                            }
+                        });
+                    }
+                }
+            }).start();
+        }
+    }
+
+    private void addPending(Attach a) {
+        if (pending.size() >= MAX_ATTACH) {
+            Toast.makeText(this, "一条消息最多带 " + MAX_ATTACH + " 个附件", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        pending.add(a);
+        refreshChips();
+    }
+
+    private void refreshChips() {
+        chipBox.removeAllViews();
+        if (pending.isEmpty()) {
+            chipHost.setVisibility(View.GONE);
+            return;
+        }
+        chipHost.setVisibility(View.VISIBLE);
+        for (int i = 0; i < pending.size(); i++) {
+            final Attach a = pending.get(i);
+            TextView chip = Ui.text(this, a.label() + "  ✕", 11.5f, Ui.TEXT, false);
+            chip.setBackground(Ui.roundStroke(this, Ui.CARD, 12, Ui.BORDER));
+            chip.setPadding(Ui.dp(this, 10), Ui.dp(this, 7), Ui.dp(this, 10), Ui.dp(this, 7));
+            chip.setSingleLine(true);
+            chip.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    pending.remove(a);
+                    new java.io.File(a.path).delete();
+                    refreshChips();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = Ui.dp(this, 8);
+            chipBox.addView(chip, lp);
+        }
+    }
+
+    private JSONArray filesJson(ArrayList<Attach> list) {
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < list.size(); i++) {
+            arr.put(list.get(i).toJson());
+        }
+        return arr;
+    }
+
+    // ================= 消息渲染 =================
+
     private void renderHistory() {
         tokensTotal = 0;
         if (history.length() == 0) {
-            hint("Key 已就绪，直接发消息就能用。\n当前模型：" + profile.model);
+            hint("Key 已就绪，直接发消息就能用。\n点输入框左边的 ＋ 可以拍照、从相册选图，或选 txt/md/json 这类文本文件一起发。\n当前模型：" + profile.model);
             return;
         }
         for (int i = 0; i < history.length(); i++) {
@@ -195,7 +402,7 @@ public class ChatActivity extends Activity {
             if ("system".equals(role)) {
                 continue;
             }
-            addBubble("user".equals(role), content);
+            addBubble("user".equals(role), content, m.optJSONArray("files"));
             if ("assistant".equals(role)) {
                 int tt = m.optInt("tok", 0);
                 if (tt > 0) {
@@ -246,7 +453,7 @@ public class ChatActivity extends Activity {
                         if (quotaLabel.getText().length() > 26) {
                             quotaLabel.setText(quotaLabel.getText().subSequence(0, 26) + "…");
                         }
-                        new android.app.AlertDialog.Builder(ChatActivity.this)
+                        new AlertDialog.Builder(ChatActivity.this)
                                 .setTitle("当前 Key 额度")
                                 .setMessage(q.text)
                                 .setPositiveButton("知道了", null)
@@ -265,7 +472,7 @@ public class ChatActivity extends Activity {
         msgBox.addView(t);
     }
 
-    private TextView addBubble(boolean mine, String text) {
+    private TextView addBubble(boolean mine, String text, JSONArray files) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(mine ? Gravity.RIGHT : Gravity.LEFT);
@@ -274,27 +481,64 @@ public class ChatActivity extends Activity {
         rlp.topMargin = Ui.dp(this, 7);
         msgBox.addView(row, rlp);
 
+        boolean hasFiles = files != null && files.length() > 0;
+        boolean hasText = text != null && text.length() > 0;
+
+        LinearLayout bubble = new LinearLayout(this);
+        bubble.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 12);
+        bubble.setPadding(pad, pad - Ui.dp(this, 2), pad, pad - Ui.dp(this, 2));
+        if (mine) {
+            bubble.setBackground(Ui.round(this, Ui.PRIMARY, 14));
+        } else {
+            bubble.setBackground(Ui.roundStroke(this, 0xFFFFFFFF, 14, Ui.BORDER));
+        }
+        int maxW = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 74);
+        bubble.setLayoutParams(new LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         final TextView tv = new TextView(this);
-        tv.setText(text);
+        tv.setText(hasText ? text : "");
         tv.setTextSize(14.5f);
         tv.setTextColor(mine ? Color.WHITE : Ui.TEXT);
         tv.setLineSpacing(Ui.dp(this, 4), 1f);
-        tv.setTextIsSelectable(false);
-        int pad = Ui.dp(this, 12);
-        tv.setPadding(pad, pad - Ui.dp(this, 2), pad, pad - Ui.dp(this, 2));
-        if (mine) {
-            tv.setBackground(Ui.round(this, Ui.PRIMARY, 14));
-        } else {
-            tv.setBackground(Ui.roundStroke(this, 0xFFFFFFFF, 14, Ui.BORDER));
+        tv.setMaxWidth(maxW - pad * 2);
+        if (hasText) {
+            bubble.addView(tv);
         }
-        int maxW = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 74);
-        tv.setMaxWidth(maxW);
+
+        if (hasFiles) {
+            for (int i = 0; i < files.length(); i++) {
+                JSONObject fo = files.optJSONObject(i);
+                if (fo == null) {
+                    continue;
+                }
+                Attach a = Attach.fromJson(fo);
+                if ("image".equals(a.kind)) {
+                    ImageView iv = new ImageView(this);
+                    Bitmap bm = a.thumb(560);
+                    if (bm != null) {
+                        iv.setImageBitmap(bm);
+                    }
+                    iv.setAdjustViewBounds(true);
+                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            Ui.dp(this, 190), ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.topMargin = hasText ? Ui.dp(this, 6) : 0;
+                    bubble.addView(iv, lp);
+                } else {
+                    TextView ft = Ui.text(this, a.label(), 11.5f,
+                            mine ? 0xFFE4ECFF : Ui.SUB, false);
+                    ft.setPadding(0, Ui.dp(this, 5), 0, 0);
+                    bubble.addView(ft);
+                }
+            }
+        }
 
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.leftMargin = mine ? Ui.dp(this, 40) : 0;
         tlp.rightMargin = mine ? 0 : Ui.dp(this, 40);
-        row.addView(tv, tlp);
+        row.addView(bubble, tlp);
 
         tv.setOnLongClickListener(new View.OnLongClickListener() {
             public boolean onLongClick(View v) {
@@ -323,50 +567,66 @@ public class ChatActivity extends Activity {
         });
     }
 
+    // ================= 发送 =================
+
     private void send() {
         if (busy) {
             return;
         }
         final String text = input.getText().toString().trim();
-        if (text.length() == 0) {
+        if (text.length() == 0 && pending.isEmpty()) {
             return;
         }
         input.setText("");
-        addBubble(true, text);
+
+        final ArrayList<Attach> batch = new ArrayList<Attach>(pending);
+        pending.clear();
+        refreshChips();
+
+        addBubble(true, text, filesJson(batch));
+
+        lastHadImage = false;
+        for (int i = 0; i < batch.size(); i++) {
+            if ("image".equals(batch.get(i).kind)) {
+                lastHadImage = true;
+            }
+        }
 
         try {
             JSONObject u = new JSONObject();
             u.put("role", "user");
             u.put("content", text);
+            if (!batch.isEmpty()) {
+                u.put("files", filesJson(batch));
+            }
             history.put(u);
         } catch (Exception e) {
             // ignore
         }
 
-        final TextView reply = addBubble(false, "…");
+        final TextView reply = addBubble(false, "…", null);
         busy = true;
         sendBtn.setAlpha(0.5f);
-
-        final JSONArray payload = new JSONArray();
-        try {
-            if (profile.system != null && profile.system.trim().length() > 0) {
-                JSONObject sys = new JSONObject();
-                sys.put("role", "system");
-                sys.put("content", profile.system.trim());
-                payload.put(sys);
-            }
-            for (int i = 0; i < history.length(); i++) {
-                payload.put(history.getJSONObject(i));
-            }
-        } catch (Exception e) {
-            // ignore
-        }
 
         final StringBuilder acc = new StringBuilder();
         final int[] usage = new int[3];
 
         new Thread(new Runnable() {
             public void run() {
+                JSONArray payload;
+                try {
+                    payload = buildPayload();
+                } catch (final Exception e) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            reply.setText("附件处理失败：" + e.getMessage());
+                            reply.setTextColor(Ui.DANGER);
+                            finishTurn(null, usage);
+                        }
+                    });
+                    return;
+                }
+
                 ApiClient.chat(profile, payload, profile.stream, usage, new ApiClient.StreamCallback() {
                     public void onDelta(final String piece) {
                         acc.append(piece);
@@ -402,7 +662,12 @@ public class ChatActivity extends Activity {
                     public void onError(final String msg) {
                         ui.post(new Runnable() {
                             public void run() {
-                                reply.setText("请求失败：" + msg);
+                                String tips = msg == null ? "未知错误" : msg;
+                                if (lastHadImage) {
+                                    tips = tips + "\n\n提示：这条消息带图片，纯文本模型（如 deepseek-chat）看不了图，"
+                                            + "换成支持视觉的模型（gpt-4o / qwen-vl / glm-4v 等）再发一次即可。";
+                                }
+                                reply.setText("请求失败：" + tips);
                                 reply.setTextColor(Ui.DANGER);
                                 finishTurn(null, usage);
                             }
@@ -411,6 +676,65 @@ public class ChatActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /** 历史消息 -> 接口 messages；带附件时 content 换成内容块数组 */
+    private JSONArray buildPayload() throws Exception {
+        JSONArray payload = new JSONArray();
+        if (profile.system != null && profile.system.trim().length() > 0) {
+            JSONObject sys = new JSONObject();
+            sys.put("role", "system");
+            sys.put("content", profile.system.trim());
+            payload.put(sys);
+        }
+        for (int i = 0; i < history.length(); i++) {
+            JSONObject m = history.optJSONObject(i);
+            if (m == null) {
+                continue;
+            }
+            String role = m.optString("role", "user");
+            String text = m.optString("content", "");
+            JSONArray files = m.optJSONArray("files");
+            JSONObject out = new JSONObject();
+            out.put("role", role);
+
+            if (files == null || files.length() == 0) {
+                out.put("content", text);
+                payload.put(out);
+                continue;
+            }
+
+            JSONArray blocks = new JSONArray();
+            if (text.length() > 0) {
+                JSONObject t = new JSONObject();
+                t.put("type", "text");
+                t.put("text", text);
+                blocks.put(t);
+            }
+            for (int k = 0; k < files.length(); k++) {
+                JSONObject fo = files.optJSONObject(k);
+                if (fo == null) {
+                    continue;
+                }
+                Attach a = Attach.fromJson(fo);
+                if ("image".equals(a.kind)) {
+                    JSONObject urlObj = new JSONObject();
+                    urlObj.put("url", a.imageDataUrl());
+                    JSONObject img = new JSONObject();
+                    img.put("type", "image_url");
+                    img.put("image_url", urlObj);
+                    blocks.put(img);
+                } else {
+                    JSONObject t = new JSONObject();
+                    t.put("type", "text");
+                    t.put("text", "【文件：" + a.name + "】\n" + a.readText());
+                    blocks.put(t);
+                }
+            }
+            out.put("content", blocks.length() > 0 ? blocks : text);
+            payload.put(out);
+        }
+        return payload;
     }
 
     private void finishTurn(String content, int[] usage) {
