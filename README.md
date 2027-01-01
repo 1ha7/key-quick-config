@@ -7,6 +7,7 @@
 ## 特性
 
 - **万能 Key**：地址 + Key + 模型三样填完就能聊，页面里可「测试连接」「拉取模型」避免瞎猜模型名
+- **外部导入**：每个聊天页都有「＋」，可以拍照、从相册选图、选 txt/md/json/csv/代码等文本文件一起发
 - **多账号**：每个账号一套独立配置、对话与用量，可设密码、切换、重命名、删除
 - **换机不用重配**：迁移码 `KQC1:...`（零依赖）或 GitHub 私有 Gist 同步
 - **用量可见**：每条回复 `输入 12 · 输出 48 · 共 60 tokens`、本次对话累计、本机累计
@@ -20,7 +21,8 @@ Android 5.0+，包名固定 `com.jiaxiang.apihub`，覆盖安装不丢数据。�
 
 | 版本 | 安装包（点击直下） | 内容 |
 | --- | --- | --- |
-| **v2.0（最新）** | [key-quick-config-2.0.apk](https://github.com/1ha7/key-quick-config/releases/download/v2.0/key-quick-config-2.0.apk) · 81 KB | 首页「欢迎使用」、用户中心、多账号、迁移码与 Gist 同步 |
+| **v2.1（最新）** | [key-quick-config-2.1.apk](https://github.com/1ha7/key-quick-config/releases/download/v2.1/key-quick-config-2.1.apk) · 61 KB | 聊天页「＋」拍照 / 相册图片 / 文本文件导入 |
+| v2.0 | [key-quick-config-2.0.apk](https://github.com/1ha7/key-quick-config/releases/download/v2.0/key-quick-config-2.0.apk) · 81 KB | 首页「欢迎使用」、用户中心、多账号、迁移码与 Gist 同步 |
 | v1.3 | [key-quick-config-1.3.apk](https://github.com/1ha7/key-quick-config/releases/download/v1.3/key-quick-config-1.3.apk) · 69 KB | 改名 key快捷配置、本机累计 token、App 内打开站点并自动填账号密码 |
 | v1.2 | [key-quick-config-1.2.apk](https://github.com/1ha7/key-quick-config/releases/download/v1.2/key-quick-config-1.2.apk) · 65 KB | 新增「Key 获取地址」 |
 | v1.1 | [key-quick-config-1.1.apk](https://github.com/1ha7/key-quick-config/releases/download/v1.1/key-quick-config-1.1.apk) · 65 KB | 每条回复 token 统计 + 查额度 |
@@ -36,9 +38,20 @@ Android 5.0+，包名固定 `com.jiaxiang.apihub`，覆盖安装不丢数据。�
 
 地址怎么写都行，四种都能归一：根地址、`/v1`、带尾斜杠、完整 `/v1/chat/completions`。
 
+## 图片与文件怎么发
+
+聊天页输入框左边的「＋」：
+
+- **拍照** → 调系统相机，存原图到应用私有目录，气泡里显示缩略图
+- **从相册选图片** → 选一张，发送时长边缩到 1024px、JPEG 80 压缩成 `data:image/jpeg;base64,...` 直接进请求
+- **选择文件** → txt / md / json / csv / log / 代码等文本类文件，内容当文本块发给模型（超过 40000 字截断）
+
+一条消息最多带 5 个附件，发送前可在输入框上方逐个删除。图片只对支持视觉的模型有效（`gpt-4o`、`qwen-vl`、`glm-4v` 等）；PDF / 压缩包 / Office 文档暂不支持，会直接提示，不会假装发出去。
+
 ## 你的数据在哪
 
 - Key、配置、对话、用量全部存在**手机本机**的应用私有存储，不上传任何服务器
+- 图片与文件存在应用私有目录 `filesDir/attach`，聊天记录里只存路径
 - 换机靠你自己控制的渠道：迁移码，或你自己的 GitHub 私有 Gist
 - 迁移码里含你的 Key，**别发给别人**；GitHub token 只存本机，不写进迁移码和备份文件
 - 站点账号密码以明文存在应用私有目录（别的 App 读不到，root 后可见）
@@ -62,9 +75,11 @@ app/res/drawable/ic_launcher.xml 矢量启动图标（纯 XML，仓库不需位�
 app/src/com/jiaxiang/apihub/
   MainActivity.java              首页：配置卡片、累计 token、Key 获取地址
   ConfigActivity.java            新建/编辑配置、测试连接、拉取模型、查额度
-  ChatActivity.java              对话页：流式输出、token 统计
+  ChatActivity.java              对话页：流式输出、token 统计、拍照/图片/文件导入
   AccountActivity.java           用户中心：账号、迁移码、Gist 同步
   WebPortalActivity.java         内置 WebView 打开站点并自动填账号密码
+  Attach.java                    附件模型：图片压缩成 data URL、文本文件内联
+  AttachProvider.java            零依赖 ContentProvider（给相机写临时文件，替代 FileProvider）
   ApiClient.java                 OpenAI 兼容请求、SSE、额度接口、地址归一化
   Store.java                     多账号存储（SharedPreferences）
   CloudSync.java                 GitHub Gist 上传/下载/自动发现
@@ -80,6 +95,8 @@ scripts/legacy-apks.txt          版本归档清单（供发布工作流使用�
 - 没有自建服务器，所以做不到「任意手机输入账号密码就同步」；要那样需要一台公网服务器，成本自负
 - 额度查询只能试站点是否提供标准计费接口，很多中转站不提供，此时看本机累计 token
 - 只支持 OpenAI 兼容协议，不支持 Anthropic / Gemini 原生协议
+- 附件只支持图片和文本类文件；PDF / 压缩包 / Office 文档需要先截图或转文本
+- 图片会消耗较多 token（一张 1024px JPEG 大约上千 token），不同站点计费不同
 - v2.0 的「下载恢复」界面要求填 Gist ID（底层已支持留空自动发现，UI 校验下一版放开）
 
 ## 版本历史
