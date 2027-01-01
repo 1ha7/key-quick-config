@@ -1,0 +1,17 @@
+# 构建产物
+out/
+*.apk
+*.apk.b64
+build/
+
+# 签名文件（绝不入库）
+keystore.jks
+*.jks
+*.keystore
+
+# 本地杂项
+.DS_Store
+__pycache__/
+*.pyc
+.idea/
+*.iml

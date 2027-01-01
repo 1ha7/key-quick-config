@@ -1,0 +1,45 @@
+name: 发布安装包到 Releases
+
+# 作用：把各版本的 APK 挂到本仓库的 Releases，方便直接下载安装。
+# 触发：手动运行，或 scripts/legacy-apks.txt 有改动时自动跑。
+# 说明：只做归档，不重新编译，所以 APK 的签名与官方发布完全一致。
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'scripts/legacy-apks.txt'
+      - '.github/workflows/publish-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 逐个版本建 Release 并上传 APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          while IFS='|' read -r tag asset url notes; do
+            [ -z "${tag:-}" ] && continue
+            case "$tag" in \#*) continue ;; esac
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "已有 $tag，跳过"
+              continue
+            fi
+            echo "下载 $tag ← $url"
+            curl -fsSL --retry 3 --retry-delay 2 "$url" -o "/tmp/$asset"
+            ls -l "/tmp/$asset"
+            # 校验是不是真 APK（zip 头 PK\x03\x04）
+            head -c 2 "/tmp/$asset" | grep -q 'PK' || { echo "不是合法 APK：$tag"; exit 1; }
+            gh release create "$tag" "/tmp/$asset" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$tag" \
+              --notes "$notes"
+            echo "已发布 $tag"
+          done < scripts/legacy-apks.txt
