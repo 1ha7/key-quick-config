@@ -12,8 +12,8 @@ import java.io.File;
 import java.io.FileNotFoundException;
 
 /**
- * 给相机 / 系统文件选择器用的极简 ContentProvider（替代 androidx 的 FileProvider，
- * 本工程不带任何第三方库）。只开放 filesDir/attach 目录下的文件。
+ * 给相机 / 系统文件选择器 / 分享用的极简 ContentProvider（替代 androidx 的 FileProvider，
+ * 本工程不带任何第三方库）。只开放 filesDir/attach 与 exports 目录下的文件。
  */
 public class AttachProvider extends ContentProvider {
 
@@ -23,11 +23,26 @@ public class AttachProvider extends ContentProvider {
         return Uri.parse("content://" + AUTHORITY + "/" + fileName);
     }
 
+    /** 导出到 exports 目录的文件（给分享用） */
+    public static Uri exportUri(String fileName) {
+        return Uri.parse("content://" + AUTHORITY + "/export/" + fileName);
+    }
+
     private File fileFor(Uri uri) {
-        String n = uri.getLastPathSegment();
-        if (n == null || n.length() == 0 || n.contains("..") || n.contains("/")) {
+        java.util.List<String> segs = uri.getPathSegments();
+        if (segs.isEmpty()) {
             return null;
         }
+        for (int i = 0; i < segs.size(); i++) {
+            String s = segs.get(i);
+            if (s == null || s.length() == 0 || s.contains("..") || s.contains("/")) {
+                return null;
+            }
+        }
+        if (segs.size() == 2 && "export".equals(segs.get(0))) {
+            return new File(Exporter.dir(getContext()), segs.get(1));
+        }
+        String n = segs.get(segs.size() - 1);
         return new File(Attach.dir(getContext()), n);
     }
 

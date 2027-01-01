@@ -27,7 +27,7 @@ echo "== 2. aapt2 link =="
   --manifest "$APP/AndroidManifest.xml" -R "$OUT/res.zip" \
   --java "$OUT/gen" \
   --min-sdk-version 21 --target-sdk-version 33 \
-  --version-code 6 --version-name 2.1 --auto-add-overlay
+  --version-code 7 --version-name 2.2 --auto-add-overlay
 
 echo "== 3. javac =="
 find "$APP/src" -name "*.java" > "$OUT/sources.txt"
