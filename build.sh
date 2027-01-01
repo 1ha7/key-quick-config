@@ -4,7 +4,6 @@ set -e
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
 
-# SDK / JDK 可用环境变量覆盖；默认用本机已装好的路径
 if [ -z "$JAVA_HOME" ]; then
   export JAVA_HOME=/home/user/build_apk/jdk-17.0.13+11
 fi
@@ -27,7 +26,7 @@ echo "== 2. aapt2 link =="
   --manifest "$APP/AndroidManifest.xml" -R "$OUT/res.zip" \
   --java "$OUT/gen" \
   --min-sdk-version 21 --target-sdk-version 33 \
-  --version-code 7 --version-name 2.2 --auto-add-overlay
+  --version-code 8 --version-name 3.0 --auto-add-overlay
 
 echo "== 3. javac =="
 find "$APP/src" -name "*.java" > "$OUT/sources.txt"
