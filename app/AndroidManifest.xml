@@ -5,6 +5,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- 不声明 CAMERA：拍照走系统相机 App，权限由相机自己持有；
+         一旦本应用声明了 CAMERA 却没拿运行时授权，ACTION_IMAGE_CAPTURE 会抛 SecurityException -->
+
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:label="@string/app_name"
@@ -37,5 +46,11 @@
         <activity
             android:name=".AccountActivity"
             android:windowSoftInputMode="adjustResize" />
+
+        <provider
+            android:name=".AttachProvider"
+            android:authorities="com.jiaxiang.apihub.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
