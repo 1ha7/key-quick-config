@@ -3,6 +3,7 @@ name: 发布安装包到 Releases
 # 作用：把各版本的 APK 挂到本仓库的 Releases，方便直接下载安装。
 # 触发：手动运行，或 scripts/legacy-apks.txt / 本文件有改动时自动跑。
 # 说明：只做归档，不重新编译，所以 APK 的签名与官方发布完全一致。
+# 资产名必须 ASCII，否则 GitHub 会把中文名处理成「key.-v2.0.apk」这种。
 on:
   workflow_dispatch:
   push:
@@ -27,9 +28,15 @@ jobs:
           set -uo pipefail
           while IFS='|' read -r tag asset url notes; do
             case "${tag:-}" in ''|\#*) continue ;; esac
+
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              echo "已有 $tag，跳过"
-              continue
+              have=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | tr '\n' ' ')
+              if echo " $have " | grep -q " $asset "; then
+                echo "已有 $tag / $asset，跳过"
+                continue
+              fi
+              echo "$tag 的资产名不对（现在是：$have），删掉重建"
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
             fi
 
             echo "下载 $tag ← $url"
