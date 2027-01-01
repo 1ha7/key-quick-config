@@ -389,7 +389,7 @@ public class ChatActivity extends Activity {
     private void renderHistory() {
         tokensTotal = 0;
         if (history.length() == 0) {
-            hint("Key 已就绪，直接发消息就能用。\n点输入框左边的 ＋ 可以拍照、从相册选图，或选 txt/md/json 这类文本文件一起发。\n当前模型：" + profile.model);
+            hint("Key 已就绪，直接发消息就能用。\n点输入框左边的 ＋ 可以拍照、从相册选图，或选 txt/md/json 这类文本文件一起发。\n长按回复可存成 txt/md/html/py/apk/exe 等任意文件。\n当前模型：" + profile.model);
             return;
         }
         for (int i = 0; i < history.length(); i++) {
@@ -542,7 +542,12 @@ public class ChatActivity extends Activity {
 
         tv.setOnLongClickListener(new View.OnLongClickListener() {
             public boolean onLongClick(View v) {
-                copy(tv.getText().toString());
+                String body = tv.getText().toString();
+                if (mine) {
+                    copy(body);
+                } else {
+                    replyMenu(body);
+                }
                 return true;
             }
         });
@@ -556,6 +561,122 @@ public class ChatActivity extends Activity {
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("reply", s));
             Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // ================= 把回复存成文件（任意扩展名） =================
+
+    private void replyMenu(final String content) {
+        String[] items = new String[]{"复制全文", "保存为文件（txt/md/html/json/py/apk/exe…）", "分享文本"};
+        new AlertDialog.Builder(this)
+                .setTitle("这条回复")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        if (which == 0) {
+                            copy(content);
+                        } else if (which == 1) {
+                            saveDialog(content);
+                        } else {
+                            shareText(content);
+                        }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private String stamp() {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("MMdd_HHmmss", java.util.Locale.US);
+        return f.format(new java.util.Date());
+    }
+
+    private void saveDialog(final String content) {
+        final String[] labels = new String[]{
+                "txt 纯文本", "md Markdown", "html 网页", "json 数据", "csv 表格",
+                "py Python", "java 源码", "js JavaScript", "sql", "sh Shell",
+                "bat Windows 脚本", "xml", "apk 安卓包", "exe Windows 程序", "自定义扩展名…"};
+        final String[] exts = new String[]{
+                "txt", "md", "html", "json", "csv",
+                "py", "java", "js", "sql", "sh",
+                "bat", "xml", "apk", "exe", ""};
+        new AlertDialog.Builder(this)
+                .setTitle("保存为哪种格式")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        String ext = exts[which];
+                        if (ext.length() == 0) {
+                            askName(content, "reply_" + stamp() + ".txt");
+                        } else {
+                            askName(content, "reply_" + stamp() + "." + ext);
+                        }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void askName(final String content, String preset) {
+        final EditText et = new EditText(this);
+        et.setText(preset);
+        et.setSelection(preset.length());
+        et.setSingleLine(true);
+        et.setTextSize(14.5f);
+        new AlertDialog.Builder(this)
+                .setTitle("文件名（可以自己改扩展名）")
+                .setView(et)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        doSave(content, et.getText().toString());
+                    }
+                })
+                .show();
+    }
+
+    private void doSave(final String content, final String name) {
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    final Exporter.Result r = Exporter.save(ChatActivity.this, name, content);
+                    ui.post(new Runnable() {
+                        public void run() {
+                            String path = r.file.getAbsolutePath();
+                            String size = Attach.human(r.file.length());
+                            new AlertDialog.Builder(ChatActivity.this)
+                                    .setTitle("已保存")
+                                    .setMessage(r.file.getName() + "（" + size + "）\n\n" + r.note
+                                            + "\n\n位置：\n" + path
+                                            + "\n\nAndroid 里在「文件」App 的 Android/data/"
+                                            + getPackageName() + "/files/exports 下能找到。")
+                                    .setPositiveButton("分享", new DialogInterface.OnClickListener() {
+                                        public void onClick(DialogInterface d, int w) {
+                                            Exporter.share(ChatActivity.this, r.file);
+                                        }
+                                    })
+                                    .setNegativeButton("知道了", null)
+                                    .show();
+                        }
+                    });
+                } catch (final Exception e) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            Toast.makeText(ChatActivity.this, "保存失败：" + e.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void shareText(String content) {
+        try {
+            Intent it = new Intent(Intent.ACTION_SEND);
+            it.setType("text/plain");
+            it.putExtra(Intent.EXTRA_TEXT, content);
+            startActivity(Intent.createChooser(it, "分享文本"));
+        } catch (Exception e) {
+            Toast.makeText(this, "分享失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
